@@ -8,7 +8,7 @@
 its 24 layers routes every token to 8 of 128 experts, and the core layers (6–17) run three times per token with shared
 weights, so a token makes 48 layer visits. nano-inkling is a lightweight engine written from scratch in PyTorch,
 Triton, CUDA and C++. It treats each visit as the unit of work and plans GPU memory, CPU work and the KV cache around
-the loop. As a result, nano-inkling runs the full 16 GB model on just 4 GB of GPU memory and 16 GB of RAM.
+the loop. As a result, nano-inkling runs the full 26.4B-parameter model (19.5 GB) on just 4 GB of GPU memory and 16 GB of RAM.
 
 ## Getting started
 
@@ -29,7 +29,7 @@ nano-inkling serve --port 8000     # OpenAI-compatible server
 
 - Expert placement weighted by visits: when the GPU cannot hold every expert, it keeps the ones used most often. Experts in the looped layers are used three times per token, so they count three times.
 - Rolling buffer KV cache: most layers use sliding-window attention and only look at the last 1,024 tokens, so their cache is a fixed-size buffer that overwrites the oldest entries. Only the few global-attention layers keep the whole context (Mistral 7B).
-- Experts read in place: the CPU kernels read the checkpoint's NVFP4/MXFP8 format straight from the memory-mapped file, so the engine needs only about 1 GB of its own RAM, and the rest is file cache the operating system can free. Engines that offload experts instead keep a second, pinned copy of them in RAM, which roughly doubles their RAM use.
+- Experts read in place: the CPU kernels read the checkpoint's NVFP4/MXFP8 format straight from the memory-mapped file, so the engine itself allocates only about 1 GB, and the rest is file cache the operating system can free. Engines that offload experts instead keep a second, pinned copy of them in RAM, which roughly doubles their RAM use.
 - Hybrid CPU/GPU prefill: while the prompt is processed, each expert that is not on the GPU is either computed on the CPU or copied to the GPU, whichever is predicted to be faster, and the two run in parallel (Fiddler, HybriMoE).
 
 ## Engine
@@ -41,7 +41,7 @@ nano-inkling serve --port 8000     # OpenAI-compatible server
 
 ## Performance
 
-End-to-end time to generate 256 tokens, including prompt processing, measured with a 16-bit KV cache in all engines. Speedup is relative to the next-fastest engine. Versions: llama.cpp b13356, Strata v0.2.33, vLLM 0.35.0.
+End-to-end time to generate 256 tokens, including prompt processing, measured with a 16-bit KV cache in all engines. Speedup is relative to the next-fastest engine. Versions: llama.cpp b13358, Strata v0.2.33, vLLM 0.35.0.
 
 | GPU memory | prompt | nano-inkling | llama.cpp | Strata | vLLM | speedup |
 |---|---|---:|---:|---:|---:|---:|

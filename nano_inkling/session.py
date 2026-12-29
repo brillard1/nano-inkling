@@ -236,6 +236,22 @@ def gpu_used_gb() -> float:
     return (total - free) / 1e9
 
 
+# GPUs we ran (results/compat.md): A100, RTX A4000 (= RTX 30 class), L40S (= RTX 40 class), H100.
+TESTED_GPUS = {(8, 0): "A100", (8, 6): "RTX 30 / A4000", (8, 9): "RTX 40 / L40S", (9, 0): "H100"}
+TESTED_TEXT = ", ".join(f"sm_{a}{b} ({n})" for (a, b), n in TESTED_GPUS.items())
+
+
+def has_kernels_for(cap: tuple[int, int], arch_list: list[str]) -> bool:
+    """True if PyTorch's CUDA code runs on this GPU: an sm_XY build runs on the same major version with an equal or
+    higher minor (sm_86 code runs on sm_89), and compute_XY (PTX) is compiled at load for any newer GPU."""
+    for a in arch_list:
+        kind, _, v = a.partition("_")
+        major, minor = int(v[:-1]), int(v[-1])
+        if (kind == "sm" and major == cap[0] and minor <= cap[1]) or (kind == "compute" and (major, minor) <= cap):
+            return True
+    return False
+
+
 def load_session(model: str | None = None, drafter: str | None = None, gpu_mem: float | None = None,
                  spec: str = "auto", max_seq_len: int | None = None, log=print, kv_dtype: str = "bf16") -> Session:
     # set before torch is imported
@@ -248,13 +264,17 @@ def load_session(model: str | None = None, drafter: str | None = None, gpu_mem: 
     from nano_inkling.model import Ops
     from nano_inkling.reference import kv_bytes
     if not torch.cuda.is_available():
-        raise SystemExit("no CUDA GPU found (nano-inkling needs an NVIDIA GPU; sm_80 and sm_90 are tested)")
+        raise SystemExit("no CUDA GPU found (nano-inkling needs an NVIDIA GPU; " + TESTED_TEXT + " are tested)")
     t0 = time.time()
     mpath, dpath = resolve_weights(model, drafter)
     cap = torch.cuda.get_device_capability()
     name = torch.cuda.get_device_name()
-    if cap not in ((8, 0), (9, 0)):
-        log(f"warning: {name} is sm_{cap[0]}{cap[1]}; only sm_80 (A100) and sm_90 (H100) are tested")
+    arch = f"sm_{cap[0]}{cap[1]}"
+    if not has_kernels_for(cap, torch.cuda.get_arch_list()):
+        raise SystemExit(f"{name} is {arch}, but this PyTorch build ({torch.__version__}) has no code for it. "
+                         "Newer GPUs (e.g. RTX 50, sm_120) need a CUDA 12.8 or later build of PyTorch.")
+    if cap not in TESTED_GPUS:
+        log(f"warning: {name} is {arch}; only {TESTED_TEXT} are tested")
     free, total = (x / 1e9 for x in torch.cuda.mem_get_info())
     limit = min(gpu_mem or total, total - MARGIN_GB)
     cfg = load_config(mpath)
